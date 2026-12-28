@@ -12,6 +12,7 @@ from django.utils import timezone
 from rest_framework import serializers as s
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -52,12 +53,24 @@ class Reset(s.Serializer):
     password = s.CharField(trim_whitespace=False, max_length=256)
 
 
+class MailUnavailable(APIException):
+    status_code = 503
+    default_detail = "Не удалось отправить код. Повторите запрос позже."
+    default_code = "mail_unavailable"
+
+
+@transaction.atomic
 def issue_code(user, subject):
     code = token_urlsafe(32)
     EmailCode.objects.update_or_create(
         user=user, defaults={"digest": sha256(code.encode()).hexdigest(), "registration": not user.is_active}
     )
-    send_mail(subject, f"Код действует 30 минут.\n{code}", None, [user.email])
+    try:
+        sent = send_mail(subject, f"Код действует 30 минут.\n{code}", None, [user.email])
+    except OSError as exc:
+        raise MailUnavailable() from exc
+    if not sent:
+        raise MailUnavailable()
 
 
 def consume_code(token, **filters):

@@ -1,16 +1,54 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 import yaml
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
-from .models import ProductInfo, Product, Shop
+from .models import EmailCode, Product, ProductInfo, Shop
 
 API = "/api/v1/"
 
 
 class AccountsTest(APITestCase):
+    def test_registration_can_be_retried_after_mail_failure(self):
+        data = dict(email="shop@example.org", first_name="Иван", last_name="Петров",
+                    password="Seller-pass-692", type="shop")
+        with patch("backend.accounts.send_mail", side_effect=TimeoutError):
+            response = self.client.post(API + "user/register", data, format="json")
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(User.objects.exists())
+        self.assertFalse(Shop.objects.exists())
+        self.assertFalse(EmailCode.objects.exists())
+        response = self.client.post(API + "user/register", data, format="json")
+        self.assertEqual(response.status_code, 201)
+
+    def test_failed_resend_preserves_previous_code(self):
+        email = "reset@example.org"
+        User.objects.create_user(username=email, email=email)
+        path = API + "user/password_reset"
+        self.client.post(path, {"email": email}, format="json")
+        token = mail.outbox[-1].body.splitlines()[-1]
+        with patch("backend.accounts.send_mail", return_value=0):
+            response = self.client.post(path, {"email": email}, format="json")
+        self.assertEqual(response.status_code, 503)
+        data = {"token": token, "password": "Replacement-821"}
+        self.assertEqual(self.client.post(path + "/confirm", data, format="json").status_code, 200)
+
+    def test_expired_registration_code(self):
+        data = dict(email="late@example.org", first_name="Иван", last_name="Петров",
+                    password="Buyer-pass-692")
+        path = API + "user/register"
+        self.client.post(path, data, format="json")
+        EmailCode.objects.update(created=timezone.now() - timedelta(minutes=31))
+        payload = {"email": data["email"], "token": mail.outbox[-1].body.splitlines()[-1]}
+        self.assertEqual(self.client.post(path + "/confirm", payload, format="json").status_code, 400)
+        self.assertFalse(User.objects.get().is_active)
+
     def test_account(self):
         def post(path, **data):
             return self.client.post(API + "user/" + path, data, format="json")
