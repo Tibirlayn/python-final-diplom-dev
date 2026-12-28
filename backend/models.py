@@ -168,3 +168,12 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f"{self.name} × {self.quantity}"
+
+
+class EmailCode(models.Model):
+    """Одноразовый код с ограниченным сроком действия. Храним только хеш."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, unique=True)
+    created = models.DateTimeField(auto_now=True)
+    registration = models.BooleanField()
