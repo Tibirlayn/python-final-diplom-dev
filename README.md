@@ -21,3 +21,11 @@ python manage.py runserver
 
 Для запуска тестов выполните `python manage.py test backend` в активированном окружении.
 Локальная база SQLite создаётся в файле `development.sqlite3`.
+
+### Импорт товаров из YAML
+
+Проверка структуры и значений без записи в базу данных:
+
+```bash
+python manage.py import_shop data/shop1.yaml --dry-run
+```
